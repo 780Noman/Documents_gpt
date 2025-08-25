@@ -2,12 +2,16 @@ import streamlit as st
 import os
 from PyPDF2 import PdfReader
 import docx
-from langchain.embeddings import HuggingFaceEmbeddings
+from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain.text_splitter import CharacterTextSplitter
 from langchain_community.vectorstores import FAISS
 from streamlit_chat import message
 import google.generativeai as genai
 import pandas as pd
+
+@st.cache_resource
+def get_embeddings():
+    return HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
 
 def main():
     st.set_page_config(page_title="DocumentGPT", page_icon=":books:")
@@ -109,7 +113,7 @@ def get_text_chunks(text):
     return chunks
 
 def get_vectorstore(text_chunks):
-    embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+    embeddings = get_embeddings()
     knowledge_base = FAISS.from_texts(text_chunks, embeddings)
     return knowledge_base
 
