@@ -5,6 +5,7 @@ import docx
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain.text_splitter import CharacterTextSplitter
 from langchain_community.vectorstores import FAISS
+from streamlit_chat import message
 import google.generativeai as genai
 import pandas as pd
 
@@ -23,6 +24,8 @@ def main():
         st.session_state.chat_history = []
     if "gemini_api_key" not in st.session_state:
         st.session_state.gemini_api_key = None
+    if "summary" not in st.session_state:
+        st.session_state.summary = ""
 
     with st.sidebar:
         st.title("Settings")
@@ -32,9 +35,11 @@ def main():
         model_name = st.selectbox("Select Model", ["gemini-pro", "gemini-1.0-pro", "gemini-2.0-flash-lite"])
         temperature = st.slider("Temperature", min_value=0.0, max_value=1.0, value=0.7, step=0.1)
         process = st.button("Process")
+        summarize = st.button("Summarize")
         if st.button("Clear Chat"):
             st.session_state.chat_history = []
             st.session_state.vetorestore = None
+            st.session_state.summary = ""
 
 
     if process:
@@ -47,17 +52,31 @@ def main():
             vetorestore = get_vectorstore(text_chunks)
             st.session_state.vetorestore = vetorestore
             st.session_state.chat_history = []
+            st.session_state.summary = ""
         st.success("Processing complete!")
 
-    for msg in st.session_state.chat_history:
-        with st.chat_message(msg["role"]):
-            st.markdown(msg["content"])
-
-    if user_question := st.chat_input("Ask Question about your files."):
+    if summarize:
         if st.session_state.vetorestore:
-            handle_userinput(user_question, st.session_state.vetorestore, model_name, temperature)
+            get_summary(model_name, temperature)
         else:
-            st.info("Please upload and process documents before asking questions.")
+            st.info("Please upload and process documents before summarizing.")
+
+    if st.session_state.summary:
+        st.subheader("Summary")
+        st.write(st.session_state.summary)
+
+    if st.session_state.vetorestore:
+        user_question = st.chat_input("Ask Question about your files.")
+        if user_question:
+            handle_userinput(user_question, st.session_state.vetorestore, model_name, temperature)
+
+    response_container = st.container()
+    with response_container:
+        for i, msg in enumerate(st.session_state.chat_history):
+            if msg["role"] == "user":
+                message(msg["content"], is_user=True, key=str(i) + '_user')
+            else:
+                message(msg["content"], key=str(i) + '_assistant')
 
 def get_files_text(uploaded_files):
     text = ""
@@ -115,12 +134,28 @@ def get_relevant_chunks(vetorestore, user_question, top_k=3):
     docs = vetorestore.similarity_search(user_question, k=top_k)
     return "\n".join([doc.page_content for doc in docs])
 
-def handle_userinput(user_question, vetorestore, model_name, temperature):
-    st.session_state.chat_history.append({"role": "user", "content": user_question})
-    with st.chat_message("user"):
-        st.markdown(user_question)
+def get_summary(model_name, temperature):
+    with st.spinner("Generating summary..."):
+        # In a real app, you'd pass the document text to the model.
+        # Here, we'll just use the entire vector store for context.
+        all_docs = st.session_state.vetorestore.similarity_search(query="", k=100) # A bit of a hack to get all docs
+        full_context = "\n".join([doc.page_content for doc in all_docs])
 
+        genai.configure(api_key=st.session_state.gemini_api_key)
+        model = genai.GenerativeModel(model_name)
+        prompt = f"Please provide a concise summary of the following text:\n\n{full_context}"
+        try:
+            response = model.generate_content(prompt, generation_config=genai.types.GenerationConfig(temperature=temperature))
+            summary = response.text.strip()
+            st.session_state.summary = summary
+        except Exception as e:
+            st.error(f"An error occurred: {e}")
+            st.session_state.summary = "Sorry, I encountered an error while generating the summary."
+
+
+def handle_userinput(user_question, vetorestore, model_name, temperature):
     with st.spinner("Generating response..."):
+        # Retrieve relevant context
         context = get_relevant_chunks(vetorestore, user_question)
         genai.configure(api_key=st.session_state.gemini_api_key)
         model = genai.GenerativeModel(model_name)
@@ -132,9 +167,9 @@ def handle_userinput(user_question, vetorestore, model_name, temperature):
             st.error(f"An error occurred: {e}")
             answer = "Sorry, I encountered an error while generating the response."
 
+    # Save chat history
+    st.session_state.chat_history.append({"role": "user", "content": user_question})
     st.session_state.chat_history.append({"role": "assistant", "content": answer})
-    with st.chat_message("assistant"):
-        st.markdown(answer)
 
 if __name__ == '__main__':
     main()

@@ -7,3 +7,4 @@ faiss-cpu
 google-generativeai
 sentence-transformers
 pandas
+streamlit-chat
