@@ -5,7 +5,6 @@ import docx
 from langchain_community.embeddings import HuggingFaceEmbeddings
 from langchain.text_splitter import CharacterTextSplitter
 from langchain_community.vectorstores import FAISS
-from streamlit_chat import message
 import google.generativeai as genai
 import pandas as pd
 
@@ -22,8 +21,6 @@ def main():
         st.session_state.vetorestore = None
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
-    if "processComplete" not in st.session_state:
-        st.session_state.processComplete = None
     if "gemini_api_key" not in st.session_state:
         st.session_state.gemini_api_key = None
 
@@ -38,7 +35,6 @@ def main():
         if st.button("Clear Chat"):
             st.session_state.chat_history = []
             st.session_state.vetorestore = None
-            st.session_state.processComplete = None
 
 
     if process:
@@ -47,23 +43,21 @@ def main():
             st.stop()
         with st.spinner("Processing documents..."):
             files_text = get_files_text(uploaded_files)
-            st.write("File loaded...")
-            # get text chunks
             text_chunks = get_text_chunks(files_text)
-            st.write("file chunks created...")
-            # create vector store
             vetorestore = get_vectorstore(text_chunks)
-            st.write("Vector Store Created...")
             st.session_state.vetorestore = vetorestore
-            st.session_state.processComplete = True
             st.session_state.chat_history = []
         st.success("Processing complete!")
 
+    for msg in st.session_state.chat_history:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
 
-    if st.session_state.processComplete:
-        user_question = st.chat_input("Ask Question about your files.")
-        if user_question:
+    if user_question := st.chat_input("Ask Question about your files."):
+        if st.session_state.vetorestore:
             handle_userinput(user_question, st.session_state.vetorestore, model_name, temperature)
+        else:
+            st.info("Please upload and process documents before asking questions.")
 
 def get_files_text(uploaded_files):
     text = ""
@@ -122,8 +116,11 @@ def get_relevant_chunks(vetorestore, user_question, top_k=3):
     return "\n".join([doc.page_content for doc in docs])
 
 def handle_userinput(user_question, vetorestore, model_name, temperature):
+    st.session_state.chat_history.append({"role": "user", "content": user_question})
+    with st.chat_message("user"):
+        st.markdown(user_question)
+
     with st.spinner("Generating response..."):
-        # Retrieve relevant context
         context = get_relevant_chunks(vetorestore, user_question)
         genai.configure(api_key=st.session_state.gemini_api_key)
         model = genai.GenerativeModel(model_name)
@@ -135,18 +132,9 @@ def handle_userinput(user_question, vetorestore, model_name, temperature):
             st.error(f"An error occurred: {e}")
             answer = "Sorry, I encountered an error while generating the response."
 
-    # Save chat history
-    st.session_state.chat_history.append({"role": "user", "content": user_question})
     st.session_state.chat_history.append({"role": "assistant", "content": answer})
-
-    # Layout of input/response containers
-    response_container = st.container()
-    with response_container:
-        for i, msg in enumerate(st.session_state.chat_history):
-            if msg["role"] == "user":
-                message(msg["content"], is_user=True, key=str(i) + '_user')
-            else:
-                message(msg["content"], key=str(i) + '_assistant')
+    with st.chat_message("assistant"):
+        st.markdown(answer)
 
 if __name__ == '__main__':
     main()

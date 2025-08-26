@@ -4,6 +4,6 @@ python-docx
 langchain
 langchain-community
 faiss-cpu
-streamlit-chat
 google-generativeai
 sentence-transformers
+pandas
