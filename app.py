@@ -32,7 +32,7 @@ def main():
         st.markdown("---")
         uploaded_files = st.file_uploader("Upload your file", type=['pdf', 'docx', 'txt', 'csv'], accept_multiple_files=True)
         st.session_state.gemini_api_key = st.text_input("Gemini API Key", type="password")
-        model_name = st.selectbox("Select Model", ["gemini-pro", "gemini-1.0-pro", "gemini-2.0-flash-lite"])
+        model_name = st.selectbox("Select Model", ["gemini-2.0-flash-lite","gemini-pro", "gemini-1.0-pro"])
         temperature = st.slider("Temperature", min_value=0.0, max_value=1.0, value=0.7, step=0.1)
         process = st.button("Process")
         summarize = st.button("Summarize")
